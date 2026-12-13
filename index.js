@@ -135,6 +135,7 @@ async function connectToWA() {
         } else if (connection === 'open') {
             reconnectTries = 0;
             console.log('APEX-MD connected to WhatsApp ✅');
+            try { require('./lib/invy').attach(conn, app); } catch (e) { console.error('[INVY] attach error:', e.message); } // InvestySignals live alerts
             
             console.log('⬇️ Installing APEX-MD Plugins...');
             const pluginDir = path.join(__dirname, 'plugins');
