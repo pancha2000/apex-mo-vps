@@ -7,9 +7,14 @@
 
   "env": {
     "SESSION_ID": {
-      "description": "Put the session-id here.",
-      "required": true
-    },  
+      "description": "Put the session-id here (or leave empty and set PAIR_NUMBER to get a pairing code in the logs).",
+      "required": false
+    },
+
+    "PAIR_NUMBER": {
+      "description": "Optional: bot WhatsApp number with country code (digits only) to log in with a pairing code.",
+      "required": false
+    },
 
     "ALIVE_IMG": {
       "description": "Put your alive img here.",

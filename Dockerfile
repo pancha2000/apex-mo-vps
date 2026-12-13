@@ -1,4 +1,5 @@
-FROM node:20-slim
+# Node 22: Baileys 7 is an ES module and is loaded with require() (needs Node >= 22)
+FROM node:22-slim
 
 # git: some npm deps are git-based | ffmpeg/zip/python3/curl: used by the .dl downloader
 RUN apt-get update && apt-get install -y --no-install-recommends \
