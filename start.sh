@@ -349,7 +349,17 @@ do_update() {
   if [ -z "${1:-}" ] && [ -d .git ] && command -v git >/dev/null 2>&1; then
     info "git pull ..."
     backup_code
-    git pull --ff-only || die "git pull fail (local වෙනස්කම් තියෙනවද? git status බලන්න)."
+    if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+      warn "මේ files වල local වෙනස්කම් තියෙනවා (VPS එකේම edit කරපු):"
+      git status --short --untracked-files=no | sed 's/^/   /'
+      if yesno "ඒවා පැත්තකට (git stash) දාලා update කරන්නද? [පස්සේ ආපහු ගන්න: git stash pop]" "y"; then
+        git stash push -m "start.sh update $(date +%F-%H%M)" >/dev/null || die "git stash fail."
+        ok "Local වෙනස්කම් stash කළා (git stash list)"
+      else
+        die "Update cancel කළා."
+      fi
+    fi
+    git pull --ff-only || die "git pull fail (branch එක remote එකත් එක්ක වෙනස් වෙලා - git status / git log බලන්න)."
     changed="git"
   else
     fetch_source "${1:-}"
