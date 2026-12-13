@@ -21,7 +21,7 @@ var final = new Date().getTime();
 await conn.sendMessage(from, { delete: ping.key })
 return await conn.sendMessage(from , { text: '*🔥ping*\n *' + (final - inital) + ' ms* '  }, { quoted: mek } )
 } catch (e) {
+console.log(e)
 reply('*Error !!*')
-l(e)
 }
 })

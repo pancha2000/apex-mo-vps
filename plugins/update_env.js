@@ -19,13 +19,15 @@ async (conn, mek, m, { q, reply, isOwner }) => {
         return reply("🙇‍♂️ *Please provide the environment variable and its new value.* \n\nExample: `.update ALIVE_MSG hello ` or `.update MODE public`");
     }
 
-    const delimiterIndex = q.indexOf(':') !== -1 ? q.indexOf(':') : q.indexOf(',');
-    if (delimiterIndex === -1) {
-        return reply("🫠 *Invalid format. Please use the format:* `.update KEY VALUE`");
+    // KEY then (space | : | , | =) then VALUE. Only the FIRST separator after the key counts,
+    // so values that contain ":" (e.g. an https:// image link) are no longer cut in half.
+    const parsed = q.match(/^\s*([A-Za-z0-9_]+)\s*[:,=\s]\s*([\s\S]+)$/);
+    if (!parsed) {
+        return reply("🫠 *Invalid format. Please use the format:* `.update KEY VALUE`  (or `.update KEY:VALUE`)");
     }
 
-    const keyToUpdate = q.substring(0, delimiterIndex).trim().toUpperCase();
-    const valueToUpdate = q.substring(delimiterIndex + 1).trim();
+    const keyToUpdate = parsed[1].toUpperCase();
+    const valueToUpdate = parsed[2].trim();
 
     if (!keyToUpdate) {
         return reply("🫠 *Invalid format. Key cannot be empty. Use:* `.update KEY VALUE`");

@@ -74,7 +74,7 @@ async (conn, mek, m, { from, q, isOwner, reply }) => {
 
 cmd({
     pattern: "getfile",
-    alias: ["get", "vpsget", "fetchfile"],
+    alias: ["vpsget", "fetchfile"],
     desc: "Send a VPS file to WhatsApp",
     use: "<number|path>  (-z zip)",
     category: "vps",

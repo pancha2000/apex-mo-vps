@@ -14,7 +14,7 @@ try{
 const {exec} = require("child_process")
 reply("restarting APEX-MD...")
 await sleep(1500)
-exec("pm2 restart all", (err) => { if (err) process.exit(0); }) // no pm2 (e.g. Hugging Face) -> exit, platform restarts us
+exec(`pm2 restart ${process.env.pm_id !== undefined ? process.env.pm_id : "APEX-MD"}`, (err) => { if (err) process.exit(0); }) // no pm2 (e.g. Hugging Face) -> exit, platform restarts us
 }catch(e){
 console.log(e)
 reply(`${e}`)

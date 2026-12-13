@@ -86,6 +86,7 @@ async function downloadMega(url, dir) {
 
 function downloadYtdlp(url, dir, audioOnly) {
     const args = ['--no-playlist', '--no-warnings', '-q', '--restrict-filenames',
+        '--js-runtimes', 'node', // YouTube needs a JS runtime for yt-dlp; Node is already installed
         '--max-filesize', `${Math.floor(MAX_BYTES / 1048576)}M`,
         '-o', path.join(dir, '%(title).120B [%(id)s].%(ext)s'),
         '--no-simulate', '--print', 'after_move:filepath'];
