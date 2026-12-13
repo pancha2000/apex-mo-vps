@@ -5,6 +5,8 @@
 #    bash start.sh            install everything + ask the settings + start the bot
 #    bash start.sh session    get a new session (paste a code / pairing code / QR) and restart
 #    bash start.sh config     ask all the settings again (and restart)
+#    bash start.sh update [file.zip]   update the code only (git pull / GitHub / zip) - no re-deploy
+#    bash start.sh rollback            undo the last update
 #    bash start.sh logs | status | restart | stop
 #
 #  Non-interactive:  SESSION_ID="id#key" OWNER_NUMBER=94XXXXXXXXX bash start.sh
@@ -268,6 +270,110 @@ summary() {
 
 need_pm2() { command -v pm2 >/dev/null 2>&1 || die "මුලින් 'bash start.sh' (full install) run කරන්න."; }
 
+# ---------- update (no full re-deploy) ----------
+#   bash start.sh update                -> git pull (if this is a git clone) or download UPDATE_REPO from GitHub
+#   bash start.sh update new-files.zip  -> apply a zip (or a zip URL) of changed files
+#   bash start.sh rollback              -> go back to the code from before the last update
+# config / session / data / downloads are never touched.
+PROTECT=(config.env cookies.txt data auth_info_baileys files node_modules .git .backup)
+
+set_env_line() { # set_env_line KEY VALUE   (replace or add KEY="VALUE" in the env file)
+  local k="$1" v="$2" esc
+  touch "$ENV_FILE"; chmod 600 "$ENV_FILE"
+  esc="$(printf '%s' "$v" | sed 's/[\\&|]/\\&/g')"
+  if grep -qE "^$k=" "$ENV_FILE"; then sed -i "s|^$k=.*|$k=\"$esc\"|" "$ENV_FILE"; else echo "$k=\"$v\"" >> "$ENV_FILE"; fi
+}
+
+backup_code() {
+  local ex=() p
+  for p in "${PROTECT[@]}"; do ex+=(--exclude="./$p"); done
+  mkdir -p .backup
+  ( umask 077; tar --anchored "${ex[@]}" -czf ".backup/code-$(date +%Y%m%d-%H%M%S).tar.gz" . 2>/dev/null )
+  ls -1t .backup/code-*.tar.gz 2>/dev/null | tail -n +4 | xargs -r rm -f   # keep the last 3
+}
+
+do_rollback() {
+  local last; last="$(ls -1t .backup/code-*.tar.gz 2>/dev/null | head -1)"
+  [ -n "$last" ] || die "Backup එකක් නැහැ."
+  tar -xzf "$last" -C . && ok "$last නැවත දැම්මා"
+  rm -rf node_modules/.cache 2>/dev/null || true
+}
+
+fetch_source() { # sets SRC (folder with the new files)
+  local arg="${1:-}" repo branch token slug
+  STAGE="$(mktemp -d)"; SRC=""
+  command -v unzip >/dev/null 2>&1 || apt_install unzip
+  if [ -z "$arg" ]; then
+    repo="$(get_env UPDATE_REPO)"; branch="$(get_env UPDATE_BRANCH)"; token="$(get_env UPDATE_TOKEN)"
+    if [ -z "$repo" ]; then
+      [ -n "$IN" ] || die "Update source නැහැ. බලන්න:  bash start.sh update <file.zip>"
+      echo "Update එක ගන්න GitHub repo එකක් දෙන්න (නැත්නම් Enter, ඊට පස්සේ  bash start.sh update file.zip  පාවිච්චි කරන්න)."
+      ask repo "GitHub repo URL (උදා https://github.com/you/repo)" ""
+      [ -n "$repo" ] || die "Update cancel කළා."
+      ask branch "Branch" "main"
+      ask token "Private repo නම් GitHub token (public නම් Enter)" ""
+      set_env_line UPDATE_REPO "$repo"; set_env_line UPDATE_BRANCH "${branch:-main}"; [ -z "$token" ] || set_env_line UPDATE_TOKEN "$token"
+    fi
+    branch="${branch:-main}"
+    slug="$(echo "$repo" | sed -E 's#^https?://github\.com/##; s#\.git$##; s#/+$##')"
+    [[ "$slug" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "UPDATE_REPO එක github.com/owner/repo වගේ වෙන්න ඕන."
+    info "GitHub එකෙන් $slug ($branch) බාගන්නවා..."
+    if [ -n "$token" ]; then
+      curl -fsSL -H "Authorization: Bearer $token" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$slug/zipball/$branch" -o "$STAGE/in.zip" || die "බාගන්න බැරි වුණා (repo / branch / token බලන්න)."
+    else
+      curl -fsSL "https://codeload.github.com/$slug/zip/refs/heads/$branch" -o "$STAGE/in.zip" || die "බාගන්න බැරි වුණා (repo public ද? branch නම හරිද?)."
+    fi
+    arg="$STAGE/in.zip"
+  fi
+  case "$arg" in http://*|https://*) curl -fsSL "$arg" -o "$STAGE/in.zip" || die "Download fail: $arg"; arg="$STAGE/in.zip";; esac
+  [ -f "$arg" ] || die "File එක නැහැ: $arg"
+  unzip -q -o "$arg" -d "$STAGE/x" || die "zip එක open කරන්න බැහැ."
+  SRC="$STAGE/x"
+  # a GitHub zip has ONE top folder that holds package.json - step into it
+  local entries; entries="$(ls -A "$SRC")"
+  if [ "$(echo "$entries" | wc -l)" -eq 1 ] && [ -f "$SRC/$entries/package.json" ]; then SRC="$SRC/$entries"; fi
+}
+
+list_changed() { # files in $SRC that differ from the installed ones (protected paths skipped)
+  local prune=() p
+  for p in "${PROTECT[@]}"; do prune+=(-path "./$p" -o); done
+  ( cd "$SRC" && find . \( "${prune[@]}" -false \) -prune -o -type f -print ) | while IFS= read -r f; do
+    cmp -s "$SRC/$f" "./$f" 2>/dev/null || echo "${f#./}"
+  done
+}
+
+do_update() {
+  need_pm2
+  local pkg_before pkg_after changed=""
+  pkg_before="$(sha1sum package.json 2>/dev/null | cut -d' ' -f1)"
+  if [ -z "${1:-}" ] && [ -d .git ] && command -v git >/dev/null 2>&1; then
+    info "git pull ..."
+    backup_code
+    git pull --ff-only || die "git pull fail (local වෙනස්කම් තියෙනවද? git status බලන්න)."
+    changed="git"
+  else
+    fetch_source "${1:-}"
+    changed="$(list_changed)"
+    if [ -z "$changed" ]; then ok "දැනටමත් අලුත්ම එකයි - වෙනස් files නැහැ."; rm -rf "$STAGE"; return 0; fi
+    echo "${c_b}වෙනස් වෙන files:${c_0}"; echo "$changed" | sed 's/^/   /'
+    backup_code
+    local ex=() p
+    for p in "${PROTECT[@]}"; do ex+=(--exclude="./$p"); done
+    # tar replaces files by unlink + create, so even start.sh (this running script) is replaced safely
+    tar --anchored "${ex[@]}" -C "$SRC" -cf - . | tar -xf - -C . || { do_rollback; die "Files දාන්න බැරි වුණා - rollback කළා."; }
+    rm -rf "$STAGE"
+  fi
+  chmod +x start.sh 2>/dev/null || true
+  pkg_after="$(sha1sum package.json 2>/dev/null | cut -d' ' -f1)"
+  if [ "$pkg_before" != "$pkg_after" ] || [ ! -d node_modules ]; then
+    info "package.json වෙනස් වුණා - npm install..."
+    npm install --omit=dev --no-audit --no-fund >/dev/null 2>&1 || { npm install --omit=dev --no-audit --no-fund 2>&1 | tail -10; do_rollback; die "npm install fail - rollback කළා."; }
+  fi
+  if ! node --check index.js >/dev/null 2>&1; then node --check index.js 2>&1 | head -5; do_rollback; die "අලුත් code එකේ syntax error - පරණ එකට rollback කළා."; fi
+  ok "Update ඉවරයි - restart කරනවා..."
+  LOGIN_MODE="session"; start_bot || true
+}
+
 # ---------- commands ----------
 case "${1:-install}" in
   install|"")
@@ -301,9 +407,11 @@ case "${1:-install}" in
     [ "$WIPE_AUTH" = "1" ] && wipe_auth
     start_bot || true
     ;;
+  update)   shift; do_update "${1:-}" ;;
+  rollback) need_pm2; do_rollback; LOGIN_MODE="session"; start_bot || true ;;
   logs)    exec pm2 logs "$APP" ;;
   status)  exec pm2 status ;;
   restart) pm2 restart "$APP" && ok "restarted" ;;
   stop)    pm2 stop "$APP" && ok "stopped" ;;
-  *) sed -n '2,12p' "$0" ;;
+  *) sed -n '2,16p' "$0" ;;
 esac
