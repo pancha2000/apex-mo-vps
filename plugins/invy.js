@@ -7,7 +7,7 @@ const invy = require('../lib/invy');
 const { K, InvyError } = invy;
 
 const OWNER_ONLY = 'මෙම විධානය භාවිතා කළ හැක්කේ බොට් හිමිකරුට පමණි.';
-const textOf = (d) => String((d && (d.text || d.message)) || (d && d.raw) || JSON.stringify(d)).slice(0, 3800);
+const textOf = (d) => String((d && (d.text || d.textMessage || d.message)) || (d && d.raw) || JSON.stringify(d)).slice(0, 3800);
 
 async function run(reply, fn) {
     try { await reply(await fn()); }
