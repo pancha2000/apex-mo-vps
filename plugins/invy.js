@@ -19,7 +19,7 @@ async function run(reply, fn) {
 }
 const toSymbol = (s) => String(s || '').trim().toUpperCase();
 const validCoin = (s) => /^[A-Za-z0-9]{2,20}$/.test(s || '');
-const validId = (s) => /^[A-Za-z0-9_-]{6,40}$/.test(s || '');
+const validId = (s) => /^[A-Za-z0-9_.:-]{6,120}$/.test(s || '');
 const mask = (s) => (!s ? '❌ නැහැ' : s.slice(0, 8) + '…' + s.slice(-3));
 
 // ------------------------------------------------------------------ read-only (everyone)
